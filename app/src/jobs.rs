@@ -250,6 +250,7 @@ async fn run_job(state: Arc<AppState>, nzo_id: String) {
 }
 
 async fn fail_job(state: &Arc<AppState>, nzo_id: &str, message: String) {
+    let message = crate::easynews::redact_sig(&message);
     tracing::warn!(nzo_id, %message, "download job failed");
     state.progress.clear_job(nzo_id).await;
     let _ = state
@@ -308,13 +309,15 @@ pub async fn create_job(
         fail_message: None,
         requested_by,
     };
-    let _ = state
-        .mutate_store(|s| {
-            s.jobs.insert(nzo_id.clone(), job.clone());
-            s.record_download(&job);
-        })
-        .await;
-    spawn_job(state.clone(), nzo_id.clone());
+    let inserted = state.mutate_store(|s| s.claim_job(&job)).await;
+    if inserted {
+        spawn_job(state.clone(), nzo_id.clone());
+    } else {
+        tracing::info!(
+            nzo_id,
+            "release re-added while its download is still running; reusing it"
+        );
+    }
     nzo_id
 }
 

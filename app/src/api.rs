@@ -209,27 +209,24 @@ pub async fn search(
         .unwrap_or("unknown")
         .to_string();
     let kind = search_kind(&mode, q.get("cat")).to_string();
-    let _ = state
-        .mutate_store(|s| {
-            s.push_search(SearchRecord {
-                ts: jobs::now(),
-                client,
-                kind,
-                mode: t.clone(),
-                query: q_term.clone(),
-                cat: q.get("cat").cloned(),
-                result_count: total,
-            });
-        })
-        .await;
+    let search_record = SearchRecord {
+        ts: jobs::now(),
+        client,
+        kind,
+        mode: t.clone(),
+        query: q_term.clone(),
+        cat: q.get("cat").cloned(),
+        result_count: total,
+    };
 
     let refresh_query = queries.first().cloned().unwrap_or_default();
     let refresh_types: Vec<String> = types.iter().map(|s| s.to_string()).collect();
 
+    let mut tickets = Vec::new();
     let mut entries = Vec::new();
     for r in page_slice {
         let token = ticket_token(&r.files);
-        let ticket = Ticket {
+        tickets.push(Ticket {
             token: token.clone(),
             name: r.title.clone(),
             category: r.category.to_string(),
@@ -237,12 +234,7 @@ pub async fn search(
             created: jobs::now(),
             refresh_query: refresh_query.clone(),
             refresh_types: refresh_types.clone(),
-        };
-        let _ = state
-            .mutate_store(|s| {
-                s.tickets.insert(token.clone(), ticket);
-            })
-            .await;
+        });
         let link = format!(
             "{}/api/nzb/{}?apikey={}",
             state.config.public_url,
@@ -251,6 +243,17 @@ pub async fn search(
         );
         entries.push((r, token, link));
     }
+
+    // One save per search: the whole state file is rewritten on every mutate_store, so a save per
+    // ticket meant up to ~100 full rewrites of state.json for a single search.
+    state
+        .mutate_store(|s| {
+            for ticket in tickets {
+                s.tickets.insert(ticket.token.clone(), ticket);
+            }
+            s.push_search(search_record);
+        })
+        .await;
 
     let rss_items: Vec<RssItem> = entries
         .iter()

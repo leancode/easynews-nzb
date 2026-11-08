@@ -8,6 +8,25 @@ const SEARCH_URL: &str = "https://members.easynews.com/2.0/search/solr-search/ad
 const DOWNLOAD_BASE: &str = "https://members.easynews.com/dl/auto/443";
 const USER_AGENT_VALUE: &str = concat!("easynews-nzb/", env!("CARGO_PKG_VERSION"));
 
+/// Mask every `sig=` query value in `s`. reqwest errors embed the full request URL, and a
+/// download URL carries the file's signed `sig`, so any error text headed for a log line, a
+/// stored `fail_message` (served to SABnzbd clients) or the web UI goes through this first.
+pub fn redact_sig(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("sig=") {
+        let value_start = i + "sig=".len();
+        out.push_str(&rest[..value_start]);
+        out.push_str("REDACTED");
+        let value_len = rest[value_start..]
+            .find(|c: char| c == '&' || c == ')' || c.is_whitespace())
+            .unwrap_or(rest.len() - value_start);
+        rest = &rest[value_start + value_len..];
+    }
+    out.push_str(rest);
+    out
+}
+
 pub struct EasynewsClient {
     http: reqwest::Client,
     username: String,
@@ -76,5 +95,26 @@ impl EasynewsClient {
             req = req.header(RANGE, format!("bytes={start_at}-"));
         }
         req.send().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redact_sig_masks_every_sig_value_and_keeps_the_rest() {
+        assert_eq!(
+            redact_sig("error sending request for url (https://x/dl/a.mkv?sig=eNo%7Cabc) done"),
+            "error sending request for url (https://x/dl/a.mkv?sig=REDACTED) done"
+        );
+        assert_eq!(
+            redact_sig("a?sig=one&b=2 c?sig=two"),
+            "a?sig=REDACTED&b=2 c?sig=REDACTED"
+        );
+        assert_eq!(
+            redact_sig("No such file or directory (os error 2)"),
+            "No such file or directory (os error 2)"
+        );
     }
 }

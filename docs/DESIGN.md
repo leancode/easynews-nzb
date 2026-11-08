@@ -202,7 +202,7 @@ Copy the exact JSON shapes from a real SABnzbd (`mode=version`, `get_config`, `q
 |---|---|
 | `mode=version` | the fronted SABnzbd's version, or `5.1.3` standalone |
 | `mode=get_config`, `mode=get_cats` | forward when fronting (cache the last good answer and serve it if the real SABnzbd is down); standalone: a minimal config with `misc.complete_dir` and the categories |
-| `mode=addfile` (multipart, file field `name` or `nzbfile`, plus `cat`, `priority`, `nzbname`, `pp`) | parse the XML; ticket present -> create a job, answer `{"status":true,"nzo_ids":["ez_<token>"]}`; otherwise forward the multipart request unchanged |
+| `mode=addfile` (multipart, file field `name` or `nzbfile`, plus `cat`, `priority`, `nzbname`, `pp`) | parse the XML; ticket present -> create a job, answer `{"status":true,"nzo_ids":["ez_<token>"]}`; otherwise forward the multipart request unchanged. The id is derived from the ticket, so re-adding a release whose job is still queued/downloading returns the same id without starting a second download (two tasks on one folder race each other's move to `COMPLETE_DIR`) |
 | `mode=addurl` | forward |
 | `mode=queue` | real queue plus own active jobs as slots (`nzo_id`, `filename`, `cat`, `status` Downloading/Queued, `percentage`, `mb`, `mbleft`, `sizeleft`, `timeleft` HH:MM:SS, `priority`, `index`); honour `nzo_ids`, `start`, `limit` |
 | `mode=history` | same merge for finished jobs: `nzo_id`, `name`, `nzb_name`, `category`, `status` Completed/Failed, `storage` (completed folder path), `bytes`, `size`, `completed` (epoch), `download_time`, `postproc_time`, `fail_message`, `stage_log` `[]`, `url`; honour `category`, `start`, `limit` |
