@@ -7,6 +7,11 @@ const SEARCH_URL: &str = "https://members.easynews.com/2.0/search/solr-search/ad
 /// Fixed per-file download base (farm `auto`, port `443`); stable independent of any search session.
 const DOWNLOAD_BASE: &str = "https://members.easynews.com/dl/auto/443";
 const USER_AGENT_VALUE: &str = concat!("easynews-nzb/", env!("CARGO_PKG_VERSION"));
+/// Total budget for one Easynews search call. Prowlarr gives an indexer 100s per request and a
+/// TV episode search can make two Easynews calls, so each must finish well inside half of that.
+/// Found live: with no timeout, an occasional Easynews call that never answered held the request
+/// open until Prowlarr gave up, and enough of those made Sonarr disable the indexer.
+const SEARCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
 /// Mask every `sig=` query value in `s`. reqwest errors embed the full request URL, and a
 /// download URL carries the file's signed `sig`, so any error text headed for a log line, a
@@ -54,6 +59,7 @@ impl EasynewsClient {
             .get(SEARCH_URL)
             .basic_auth(&self.username, Some(&self.password))
             .header(USER_AGENT, USER_AGENT_VALUE)
+            .timeout(SEARCH_TIMEOUT)
             .query(&[
                 ("gps", query),
                 ("sb", "1"),

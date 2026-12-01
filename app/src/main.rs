@@ -39,8 +39,10 @@ fn mask_apikey(uri: &str) -> String {
 async fn log_requests(req: Request, next: Next) -> Response {
     let method = req.method().clone();
     let path = mask_apikey(&req.uri().to_string());
+    let started = std::time::Instant::now();
     let response = next.run(req).await;
-    tracing::info!(%method, %path, status = %response.status(), "request");
+    let ms = started.elapsed().as_millis();
+    tracing::info!(%method, %path, status = %response.status(), ms, "request");
     response
 }
 
@@ -65,7 +67,12 @@ async fn main() -> anyhow::Result<()> {
     let mut store = Store::load(std::path::Path::new(&config.state_file))?;
     store.prune_expired_tickets(jobs::now());
 
+    // No overall timeout here: a download legitimately streams for many minutes. read_timeout is
+    // per read, so it only fires on a stall — without it an Easynews connection that went quiet
+    // held a request open forever (searches use a tighter total timeout, see easynews.rs).
     let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(60))
         .build()
         .expect("failed to build the HTTP client");
 
